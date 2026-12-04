@@ -1,3 +1,5 @@
+# Confidence below this threshold appears in the review queue.
+review_confidence = 0.8
 # Optional banner identifying a demonstration workspace.
 workspace_notice = ""
 # Copy to config/local.toml. No credentials belong in this file.

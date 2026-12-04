@@ -105,6 +105,30 @@ pub struct Item {
     pub version: i64,
 }
 impl Item {
+    pub fn review_reason(&self, threshold: f64) -> String {
+        if self.review {
+            return "Source changed or was deleted; recheck the evidence".into();
+        }
+        if self.human_locked {
+            return String::new();
+        }
+        let basis: serde_json::Value = serde_json::from_str(&self.basis).unwrap_or_default();
+        let mut reasons = Vec::new();
+        if self.owner.is_none() {
+            reasons.push("Responsible party is unknown");
+        }
+        if self.confidence < threshold {
+            reasons.push("Low model confidence");
+        }
+        if ["classification", "owner", "requester", "due"]
+            .iter()
+            .any(|field| basis[*field] == "inferred")
+        {
+            reasons.push("Contains model inference");
+        }
+        reasons.join(" · ")
+    }
+
     pub fn attention_reason(&self, now: i64) -> String {
         if matches!(self.status.as_str(), "resolved" | "dismissed" | "snoozed") {
             return String::new();

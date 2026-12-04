@@ -15,6 +15,7 @@ pub struct Config {
     pub interval_seconds: u64,
     pub retention_days: i64,
     pub stale_days: i64,
+    pub review_confidence: f64,
     pub max_batch: usize,
     pub context_bytes: usize,
     pub discord: Discord,
@@ -77,6 +78,7 @@ impl Default for Config {
             interval_seconds: 30,
             retention_days: 90,
             stale_days: 7,
+            review_confidence: 0.8,
             max_batch: 40,
             context_bytes: 48000,
             discord: Discord::default(),
@@ -102,6 +104,10 @@ impl Config {
             "invalid context limits"
         );
         ensure!(!self.tenant.is_empty(), "tenant required");
+        ensure!(
+            self.review_confidence.is_finite() && (0.0..=1.0).contains(&self.review_confidence),
+            "review confidence must be between zero and one"
+        );
         ensure!(
             !self.demo || (!self.discord.enabled && !self.llm.enabled),
             "demo cannot access live services"
