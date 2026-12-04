@@ -1,3 +1,5 @@
+# Warn when a channel has not had a successful sync check within this interval.
+sync_stale_seconds = 300
 # Confidence below this threshold appears in the review queue.
 review_confidence = 0.8
 # Optional banner identifying a demonstration workspace.

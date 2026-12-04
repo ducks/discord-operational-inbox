@@ -267,7 +267,10 @@ impl Adapter for DiscordAdapter {
                 .fetch_all(&self.db)
                 .await?;
         for id in ids {
-            if self.sync_channel(&id).await.is_err() {
+            let success = self.sync_channel(&id).await.is_ok();
+            crate::processing_health::record_sync(&self.db, &self.config.tenant, &id, success)
+                .await?;
+            if !success {
                 tracing::warn!(channel=%id,"Discord catch-up failed; will retry");
             }
         }

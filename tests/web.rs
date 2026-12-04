@@ -409,3 +409,39 @@ async fn review_queue_flags_inference_and_confidence_without_scope_leaks() {
         String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     assert!(!body.contains(&format!("/items/{id}/accept")));
 }
+
+#[tokio::test]
+async fn processing_health_is_authenticated_and_channel_scoped() {
+    let (r, db, s) = setup().await;
+    assert_eq!(
+        r.clone()
+            .oneshot(req("/processing", "invalid"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    sqlx::query("UPDATE channels SET name='Private health channel' WHERE id='201'")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO jobs(tenant,channel,failed) VALUES('demo','201',1)")
+        .execute(&db)
+        .await
+        .unwrap();
+    let res = r.clone().oneshot(req("/processing", &s)).await.unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(body.contains("1 channels pending · 1 failed"));
+    assert!(body.contains("Private health channel"));
+    assert!(body.contains("Discord ingestion disabled"));
+    let (_, token) = app::auth::create_user(&db, "demo", "No access", false)
+        .await
+        .unwrap();
+    let other = app::auth::login(&db, &token).await.unwrap();
+    let res = r.oneshot(req("/processing", &other)).await.unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(!body.contains("Private health channel"));
+    assert!(body.contains("0 channels pending · 0 failed"));
+}

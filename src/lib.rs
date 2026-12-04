@@ -19,3 +19,5 @@ pub fn now() -> i64 {
 pub mod item_edits;
 
 pub mod audit_trail;
+
+pub mod processing_health;

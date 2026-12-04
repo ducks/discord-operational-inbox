@@ -16,6 +16,7 @@ pub struct Config {
     pub retention_days: i64,
     pub stale_days: i64,
     pub review_confidence: f64,
+    pub sync_stale_seconds: i64,
     pub max_batch: usize,
     pub context_bytes: usize,
     pub discord: Discord,
@@ -79,6 +80,7 @@ impl Default for Config {
             retention_days: 90,
             stale_days: 7,
             review_confidence: 0.8,
+            sync_stale_seconds: 300,
             max_batch: 40,
             context_bytes: 48000,
             discord: Discord::default(),
@@ -94,7 +96,10 @@ impl Config {
     }
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            self.interval_seconds > 0 && self.retention_days > 0 && self.stale_days > 0,
+            self.interval_seconds > 0
+                && self.retention_days > 0
+                && self.stale_days > 0
+                && self.sync_stale_seconds > 0,
             "intervals must be positive"
         );
         ensure!(

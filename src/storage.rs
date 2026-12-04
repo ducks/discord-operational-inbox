@@ -87,6 +87,7 @@ pub async fn ingest(db: &SqlitePool, m: &Message) -> Result<bool> {
         }
         ensure!(old.channel == m.channel, "message channel cannot change");
     }
+    sqlx::query("INSERT INTO ingestion_health(tenant,channel,last_received) VALUES(?,?,?) ON CONFLICT(tenant,channel) DO UPDATE SET last_received=excluded.last_received").bind(&m.tenant).bind(&m.channel).bind(now()).execute(&mut *tx).await?;
     let content = if m.deleted { "" } else { &m.content };
     sqlx::query("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(tenant,id) DO UPDATE SET content=excluded.content,edited=excluded.edited,deleted=excluded.deleted,reply_to=excluded.reply_to").bind(&m.tenant).bind(&m.id).bind(&m.channel).bind(&m.author).bind(&m.author_name).bind(content).bind(m.created).bind(m.edited).bind(&m.reply_to).bind(&m.thread).bind(m.deleted).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO revisions(tenant,message) VALUES(?,?)")
