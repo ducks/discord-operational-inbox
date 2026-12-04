@@ -319,3 +319,23 @@ async fn bounded_batches_do_not_include_future_channel_messages() {
             .any(|m| m.id == "future-2" || m.id == "future-3")
     );
 }
+
+#[tokio::test]
+async fn change_evidence_is_bound_to_transition_and_deleted_with_source() {
+    let (db, cfg) = setup().await;
+    app::demo::seed(&db, &cfg, true).await.unwrap();
+    let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM audit_evidence e JOIN audit a ON a.tenant=e.tenant AND a.seq=e.audit_seq WHERE a.actor='model'").fetch_one(&db).await.unwrap();
+    assert!(count > 0);
+    let invalid:i64=sqlx::query_scalar("SELECT COUNT(*) FROM audit_evidence e JOIN messages m ON m.tenant=e.tenant AND m.id=e.message WHERE instr(m.content,e.quote)=0").fetch_one(&db).await.unwrap();
+    assert_eq!(invalid, 0);
+    let (message,channel):(String,String)=sqlx::query_as("SELECT e.message,m.channel FROM audit_evidence e JOIN messages m ON m.tenant=e.tenant AND m.id=e.message LIMIT 1").fetch_one(&db).await.unwrap();
+    app::storage::delete_message(&db, "demo", &channel, &message)
+        .await
+        .unwrap();
+    let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_evidence WHERE message=?")
+        .bind(message)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
+}

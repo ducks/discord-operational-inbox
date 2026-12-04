@@ -282,3 +282,19 @@ async fn restructuring_routes_require_csrf_and_render_forms() {
         );
     }
 }
+
+#[tokio::test]
+async fn detail_explains_changes_with_direct_evidence_links() {
+    let (r, db, s) = setup().await;
+    let id: String = sqlx::query_scalar("SELECT id FROM items WHERE identity='brief-approval'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let res = r.oneshot(req(&format!("/items/{id}"), &s)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(body.contains("View the message behind this change"));
+    assert!(body.contains("Status: Not set → awaiting response"));
+    assert!(body.contains("https://discord.com/channels/"));
+}

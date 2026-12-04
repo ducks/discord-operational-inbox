@@ -405,13 +405,71 @@ impl Source {
 }
 #[derive(sqlx::FromRow)]
 struct Audit {
+    seq: i64,
+    #[sqlx(skip)]
+    evidence: Vec<ChangeEvidence>,
     actor: String,
     reason: String,
     at: i64,
     after_json: String,
     before_json: Option<String>,
 }
+#[derive(sqlx::FromRow)]
+struct ChangeEvidence {
+    field: String,
+    quote: String,
+    message: String,
+    channel: String,
+    server: String,
+    changed: bool,
+}
+impl ChangeEvidence {
+    fn url(&self) -> String {
+        format!(
+            "https://discord.com/channels/{}/{}/{}",
+            self.server, self.channel, self.message
+        )
+    }
+}
 impl Audit {
+    fn changes(&self) -> Vec<String> {
+        let before: serde_json::Value = self
+            .before_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default();
+        let after: serde_json::Value = serde_json::from_str(&self.after_json).unwrap_or_default();
+        let label = |value: &serde_json::Value, field: &str| -> String {
+            if field == "due"
+                && let Some(n) = value.as_i64()
+            {
+                return chrono::DateTime::from_timestamp(n, 0)
+                    .map(|d| d.format("%b %d, %Y %H:%M UTC").to_string())
+                    .unwrap_or_else(|| "Unknown date".into());
+            }
+            value
+                .as_str()
+                .map(|v| v.replace('_', " "))
+                .unwrap_or_else(|| "Not set".into())
+        };
+        [
+            ("status", "Status"),
+            ("owner", "Responsible party"),
+            ("due", "Deadline"),
+            ("requester", "Requesting party"),
+        ]
+        .iter()
+        .filter(|(field, _)| !after[*field].is_null() || !before[*field].is_null())
+        .filter(|(field, _)| before[*field] != after[*field])
+        .map(|(field, name)| {
+            format!(
+                "{name}: {} → {}",
+                label(&before[*field], field),
+                label(&after[*field], field)
+            )
+        })
+        .collect()
+    }
     fn transition(&self) -> String {
         let before: serde_json::Value = self
             .before_json
@@ -477,7 +535,10 @@ async fn detail(
     let sources=sqlx::query_as("SELECT m.id,m.content,m.author_name,m.channel,c.server,m.deleted FROM item_sources s JOIN messages m ON m.tenant=s.tenant AND m.id=s.message JOIN channels c ON c.tenant=m.tenant AND c.id=m.channel WHERE s.tenant=? AND s.item=? ORDER BY m.created").bind(&u.tenant).bind(&id).fetch_all(&a.db).await?;
     let merge_targets = sqlx::query_as("SELECT * FROM items WHERE tenant=? AND channel=? AND id<>? AND status NOT IN ('resolved','dismissed','snoozed') ORDER BY title").bind(&u.tenant).bind(&item.channel).bind(&id).fetch_all(&a.db).await?;
     let related = sqlx::query_as("SELECT i.id,i.title,l.operation FROM item_links l JOIN items i ON i.tenant=l.tenant AND i.id=CASE WHEN l.source=? THEN l.target ELSE l.source END WHERE l.tenant=? AND (l.source=? OR l.target=?) AND i.channel=?").bind(&id).bind(&u.tenant).bind(&id).bind(&id).bind(&item.channel).fetch_all(&a.db).await?;
-    let audit=sqlx::query_as("SELECT actor,reason,at,after_json,before_json FROM audit WHERE tenant=? AND item=? ORDER BY seq DESC LIMIT 50").bind(&u.tenant).bind(&id).fetch_all(&a.db).await?;
+    let mut audit=sqlx::query_as::<_, Audit>("SELECT seq,actor,reason,at,after_json,before_json FROM audit WHERE tenant=? AND item=? ORDER BY seq DESC LIMIT 50").bind(&u.tenant).bind(&id).fetch_all(&a.db).await?;
+    for entry in &mut audit {
+        entry.evidence = sqlx::query_as("SELECT e.field,e.quote,e.message,m.channel,c.server,(m.edited<>e.source_edited) AS changed FROM audit_evidence e JOIN messages m ON m.tenant=e.tenant AND m.id=e.message JOIN channels c ON c.tenant=m.tenant AND c.id=m.channel WHERE e.tenant=? AND e.audit_seq=? AND m.channel=? AND m.deleted=0 ORDER BY e.field,e.message").bind(&u.tenant).bind(entry.seq).bind(&item.channel).fetch_all(&a.db).await?;
+    }
     Ok(Html(
         DetailTemplate {
             channel,
