@@ -1,0 +1,10 @@
+/target
+/data
+/config/local.toml
+.env
+*.sqlite*
+*.key
+
+__pycache__/
+
+/artifacts/

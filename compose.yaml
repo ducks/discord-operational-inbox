@@ -1,0 +1,20 @@
+services:
+  inbox:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      INBOX_MASTER_KEY: "${INBOX_MASTER_KEY:?Set a separately managed 32-byte hex key}"
+      RUST_LOG: discord_operational_inbox=info
+    volumes:
+      - inbox-data:/app/data
+      - ./config/local.toml:/app/config/local.toml:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  inbox-data:

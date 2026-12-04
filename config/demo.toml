@@ -1,0 +1,11 @@
+title = "Operational Inbox"
+demo = true
+bind = "127.0.0.1:3817"
+public_origin = "http://127.0.0.1:3817"
+secure_cookies = false
+database = "sqlite://data/demo.sqlite"
+tenant = "demo"
+tenant_name = "Creator Operations · Demo"
+interval_seconds = 3
+retention_days = 3650
+stale_days = 3

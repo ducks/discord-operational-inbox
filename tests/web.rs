@@ -1,0 +1,177 @@
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use discord_operational_inbox as app;
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+async fn setup() -> (axum::Router, sqlx::SqlitePool, String) {
+    let db = app::storage::connect("sqlite::memory:").await.unwrap();
+    let cfg = app::config::Config {
+        demo: true,
+        tenant: "demo".into(),
+        secure_cookies: false,
+        ..Default::default()
+    };
+    app::demo::seed(&db, &cfg, false).await.unwrap();
+    let (_, token) = app::auth::create_user(&db, "demo", "Operator", true)
+        .await
+        .unwrap();
+    let session = app::auth::login(&db, &token).await.unwrap();
+    let router = app::web::router(app::web::App {
+        db: db.clone(),
+        cfg,
+        events: Default::default(),
+    });
+    (router, db, session)
+}
+fn req(path: &str, session: &str) -> Request<Body> {
+    Request::builder()
+        .uri(path)
+        .header("cookie", format!("inbox_session={session}"))
+        .body(Body::empty())
+        .unwrap()
+}
+#[tokio::test]
+async fn unauthenticated_users_cannot_read_data() {
+    let (r, _, _) = setup().await;
+    for path in ["/inbox", "/admin", "/events", "/items/nope"] {
+        assert_eq!(
+            r.clone()
+                .oneshot(req(path, "invalid"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+}
+#[tokio::test]
+async fn tenant_scope_search_and_html_escaping() {
+    let (r, db, s) = setup().await;
+    sqlx::query(
+        "UPDATE items SET title='<script>alert(1)</script>' WHERE identity='brief-approval'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let response = r.clone().oneshot(req("/inbox", &s)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(!body.contains("<script>alert(1)</script>"));
+    assert!(body.contains("script"));
+    let (_, token) = app::auth::create_user(&db, "demo", "No grants", false)
+        .await
+        .unwrap();
+    let other = app::auth::login(&db, &token).await.unwrap();
+    let res = r.oneshot(req("/inbox", &other)).await.unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(!body.contains("Deliver the first rough cut"));
+    assert!(body.contains("<strong>0</strong><span>Outstanding</span>"));
+    assert!(body.contains("<strong>0</strong><span>Blocked</span>"));
+}
+#[tokio::test]
+async fn mutations_require_origin_and_csrf() {
+    let (r, db, s) = setup().await;
+    let id: String = sqlx::query_scalar("SELECT id FROM items LIMIT 1")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let path = format!("/items/{id}");
+    let request = Request::builder()
+        .method("POST")
+        .uri(&path)
+        .header("cookie", format!("inbox_session={s}"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from(
+            "csrf=wrong&version=1&status=resolved&owner=&due=&snooze=",
+        ))
+        .unwrap();
+    assert_eq!(
+        r.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    let request = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("cookie", format!("inbox_session={s}"))
+        .header("origin", "http://127.0.0.1:3000")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from(
+            "csrf=wrong&version=1&status=resolved&owner=&due=&snooze=",
+        ))
+        .unwrap();
+    assert_eq!(
+        r.oneshot(request).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+}
+#[tokio::test]
+async fn manual_correction_is_audited_and_stale_version_rejected() {
+    let (r, db, s) = setup().await;
+    let (id, version): (String, i64) = sqlx::query_as("SELECT id,version FROM items LIMIT 1")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let csrf: String = sqlx::query_scalar("SELECT csrf FROM sessions WHERE hash=?")
+        .bind(app::auth::hash(&s))
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    for expected in [StatusCode::SEE_OTHER, StatusCode::CONFLICT] {
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/items/{id}"))
+            .header("cookie", format!("inbox_session={s}"))
+            .header("origin", "http://127.0.0.1:3000")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "csrf={csrf}&version={version}&status=resolved&owner=Human&due=&snooze="
+            )))
+            .unwrap();
+        assert_eq!(r.clone().oneshot(request).await.unwrap().status(), expected);
+    }
+    let locked: bool = sqlx::query_scalar("SELECT human_locked FROM items WHERE id=?")
+        .bind(&id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!(locked);
+    let reason: String =
+        sqlx::query_scalar("SELECT reason FROM audit WHERE item=? ORDER BY seq DESC LIMIT 1")
+            .bind(&id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(reason, "Human correction");
+}
+#[tokio::test]
+async fn foreign_tenant_item_ids_return_not_found() {
+    let (r, db, _) = setup().await;
+    let id: String = sqlx::query_scalar("SELECT id FROM items LIMIT 1")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    app::storage::tenant(&db, "other", "Other").await.unwrap();
+    let (_, token) = app::auth::create_user(&db, "other", "Other admin", true)
+        .await
+        .unwrap();
+    let session = app::auth::login(&db, &token).await.unwrap();
+    assert_eq!(
+        r.oneshot(req(&format!("/items/{id}"), &session))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}

@@ -1,0 +1,42 @@
+# Optional banner identifying a demonstration workspace.
+workspace_notice = ""
+# Copy to config/local.toml. No credentials belong in this file.
+title = "Operational Inbox"
+bind = "127.0.0.1:3000"
+public_origin = "https://inbox.example.com"
+secure_cookies = true
+database = "sqlite://data/inbox.sqlite"
+tenant = "agency"
+tenant_name = "Creator Operations"
+interval_seconds = 30
+retention_days = 90
+stale_days = 7
+max_batch = 40
+context_bytes = 48000
+
+[discord]
+enabled = false
+# Optional override; otherwise checks ~/.config/discord-operational-inbox/discord-token
+# before falling back to the encrypted database credential.
+# token_file = "/run/secrets/discord-token"
+policy_reviewed = false
+servers = []
+include = [] # Explicit channel and thread IDs; unknown channels are excluded.
+exclude = [] # Exclusion wins.
+backfill_days = 14
+backfill_pages = 10 # Pages per channel per catch-up pass; progress survives restarts.
+
+[llm]
+enabled = false
+# Optional owner-readable credential file; otherwise uses the encrypted database credential.
+# key_file = "~/.config/claux/credentials/openrouter"
+# Enable for OpenRouter to route only to endpoints supporting requested parameters.
+provider_require_parameters = false
+# Optional for reasoning-capable endpoints (verify model support).
+# reasoning_effort = "low"
+endpoint = "https://api.openai.com/v1"
+model = "" # Operator-selected model supporting structured JSON schema outputs.
+allow_local_http = false
+input_per_million = 0.0 # Set actual provider prices; zero means unpriced.
+output_per_million = 0.0
+output_tokens = 4096
