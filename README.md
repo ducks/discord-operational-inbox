@@ -125,3 +125,8 @@ Item details include **Merge duplicate** and **Split task** controls. Merges are
 Splits let you rewrite the remaining task and create a new task using a selected source.
 Both results are human-protected. New split tasks have no inferred owner or deadline.
 Stale forms are rejected rather than overwriting a newer correction.
+
+Expand an audit entry in item details to see **why it changed**: field changes, exact
+quotes, and links to the messages used for that specific extraction. Evidence is recorded
+for new transitions; older history is explicitly labeled when links were not recorded.
+Edited sources are marked, and deletion/retention removes stored evidence with the source.

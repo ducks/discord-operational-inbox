@@ -208,7 +208,8 @@ pub async fn apply(db: &SqlitePool, ctx: &Context, output: Output) -> Result<usi
             .bind(&id)
             .fetch_one(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO audit(tenant,item,actor,at,before_json,after_json,reason,prompt_version) VALUES(?,?,'model',?,?,?,?,?)").bind(&ctx.tenant).bind(&id).bind(now()).bind(old.as_ref().map(serde_json::to_string).transpose()?).bind(serde_json::to_string(&after)?).bind(&p.evidence).bind(PROMPT_VERSION).execute(&mut *tx).await?;
+        let audit_id = sqlx::query("INSERT INTO audit(tenant,item,actor,at,before_json,after_json,reason,prompt_version) VALUES(?,?,'model',?,?,?,?,?)").bind(&ctx.tenant).bind(&id).bind(now()).bind(old.as_ref().map(serde_json::to_string).transpose()?).bind(serde_json::to_string(&after)?).bind(&p.evidence).bind(PROMPT_VERSION).execute(&mut *tx).await?.last_insert_rowid();
+        crate::audit_trail::record(&mut tx, ctx, old.as_ref(), &p, audit_id).await?;
         changed += 1;
     }
     sqlx::query("UPDATE channels SET processed=MAX(processed,?) WHERE tenant=? AND id=?")
