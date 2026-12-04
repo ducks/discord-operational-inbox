@@ -4,3 +4,5 @@
 @media(max-width:760px){nav{flex-wrap:wrap;overflow:visible;gap:4px}nav a{margin:0;padding:7px 9px;font-size:.8rem;gap:6px}nav .nav-label{display:none}}
 
 .mobile-menu-toggle{display:none}@media(max-width:760px){.sidebar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 10px;padding:14px 18px}.brand{font-size:.9rem}.mobile-menu-toggle{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:.8rem;min-height:44px}#workspace-nav{display:none;grid-column:1/-1;margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}#workspace-nav.is-open{display:grid;grid-template-columns:1fr 1fr;gap:5px}#workspace-nav a{white-space:normal;min-height:44px;padding:9px;font-size:.8rem}.topbar{padding:0 18px}.private-label{font-size:.65rem}}
+
+textarea{width:100%;min-height:100px;resize:vertical;background:#12151b;border:1px solid #39414f;color:var(--text);border-radius:6px;padding:9px 11px;font:inherit}.edit-form select{max-width:100%}

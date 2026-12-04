@@ -118,3 +118,10 @@ processes against the same SQLite volume.
 The **Needs your attention** view flags overdue items, blockers, and unanswered requests,
 with a reason on every row. It respects channel grants and filters; it is not restricted
 to assignments matching your login name. Closed and snoozed work stays out of this view.
+
+Item details include **Merge duplicate** and **Split task** controls. Merges are limited
+ to the same channel to preserve access boundaries; the kept item's fields are retained,
+ evidence is combined, and the duplicate is dismissed with links to both histories.
+Splits let you rewrite the remaining task and create a new task using a selected source.
+Both results are human-protected. New split tasks have no inferred owner or deadline.
+Stale forms are rejected rather than overwriting a newer correction.

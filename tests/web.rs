@@ -235,3 +235,50 @@ async fn attention_view_explains_only_outstanding_authorized_work() {
         String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     assert!(!body.contains("Urgent example"));
 }
+
+#[tokio::test]
+async fn restructuring_routes_require_csrf_and_render_forms() {
+    let (r, db, s) = setup().await;
+    let id: String = sqlx::query_scalar("SELECT id FROM items WHERE identity='brief-approval'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let response = r
+        .clone()
+        .oneshot(req(&format!("/items/{id}"), &s))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(body.contains("Split into separate tasks"));
+    assert!(body.contains("Merge a duplicate"));
+    for (route, fields) in [
+        ("merge", "target=other%3A1"),
+        (
+            "split",
+            "title=New&description=New&remaining_title=Old&remaining_description=Old&message=source",
+        ),
+    ] {
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/items/{id}/{route}"))
+            .header("cookie", format!("inbox_session={s}"))
+            .header("origin", "http://127.0.0.1:3000")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from(format!("csrf=invalid&version=1&{fields}")))
+            .unwrap();
+        assert_eq!(
+            r.clone().oneshot(request).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+}

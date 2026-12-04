@@ -64,6 +64,8 @@ pub fn router(app: App) -> Router {
         .route("/login", get(login_page).post(login))
         .route("/logout", post(logout))
         .route("/items/{id}", get(detail).post(update))
+        .route("/items/{id}/merge", post(merge_item))
+        .route("/items/{id}/split", post(split_item))
         .route("/demo/followups", post(followups))
         .route("/events", get(events))
         .route("/admin", get(admin))
@@ -443,6 +445,8 @@ struct DetailTemplate {
     notice: String,
     item: Item,
     sources: Vec<Source>,
+    merge_targets: Vec<Item>,
+    related: Vec<RelatedItem>,
     audit: Vec<Audit>,
     csrf: String,
 }
@@ -471,6 +475,8 @@ async fn detail(
         .fetch_one(&a.db)
         .await?;
     let sources=sqlx::query_as("SELECT m.id,m.content,m.author_name,m.channel,c.server,m.deleted FROM item_sources s JOIN messages m ON m.tenant=s.tenant AND m.id=s.message JOIN channels c ON c.tenant=m.tenant AND c.id=m.channel WHERE s.tenant=? AND s.item=? ORDER BY m.created").bind(&u.tenant).bind(&id).fetch_all(&a.db).await?;
+    let merge_targets = sqlx::query_as("SELECT * FROM items WHERE tenant=? AND channel=? AND id<>? AND status NOT IN ('resolved','dismissed','snoozed') ORDER BY title").bind(&u.tenant).bind(&item.channel).bind(&id).fetch_all(&a.db).await?;
+    let related = sqlx::query_as("SELECT i.id,i.title,l.operation FROM item_links l JOIN items i ON i.tenant=l.tenant AND i.id=CASE WHEN l.source=? THEN l.target ELSE l.source END WHERE l.tenant=? AND (l.source=? OR l.target=?) AND i.channel=?").bind(&id).bind(&u.tenant).bind(&id).bind(&id).bind(&item.channel).fetch_all(&a.db).await?;
     let audit=sqlx::query_as("SELECT actor,reason,at,after_json,before_json FROM audit WHERE tenant=? AND item=? ORDER BY seq DESC LIMIT 50").bind(&u.tenant).bind(&id).fetch_all(&a.db).await?;
     Ok(Html(
         DetailTemplate {
@@ -479,11 +485,90 @@ async fn detail(
             full: !h.contains_key("HX-Request"),
             item,
             sources,
+            merge_targets,
+            related,
             audit,
             csrf: u.csrf,
         }
         .render()?,
     ))
+}
+#[derive(sqlx::FromRow)]
+struct RelatedItem {
+    id: String,
+    title: String,
+    operation: String,
+}
+impl From<crate::item_edits::EditError> for WebError {
+    fn from(e: crate::item_edits::EditError) -> Self {
+        use crate::item_edits::EditError::*;
+        Self(match e {
+            Invalid => StatusCode::BAD_REQUEST,
+            Conflict => StatusCode::CONFLICT,
+            NotFound => StatusCode::NOT_FOUND,
+            Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        })
+    }
+}
+#[derive(Deserialize)]
+struct MergeForm {
+    csrf: String,
+    version: i64,
+    target: String,
+}
+async fn merge_item(
+    State(a): State<Arc<App>>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Form(f): Form<MergeForm>,
+) -> WebResult<Redirect> {
+    let u = user(&a, &h).await?;
+    auth::csrf(&u, &f.csrf)?;
+    let (target, version) = f
+        .target
+        .split_once(':')
+        .ok_or(WebError(StatusCode::BAD_REQUEST))?;
+    let version = version
+        .parse()
+        .map_err(|_| WebError(StatusCode::BAD_REQUEST))?;
+    crate::item_edits::merge(&a.db, &u, &id, f.version, target, version).await?;
+    a.events.changed(&u.tenant);
+    Ok(Redirect::to(&format!("/items/{target}")))
+}
+#[derive(Deserialize)]
+struct SplitForm {
+    csrf: String,
+    version: i64,
+    title: String,
+    description: String,
+    remaining_title: String,
+    remaining_description: String,
+    message: String,
+}
+async fn split_item(
+    State(a): State<Arc<App>>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Form(f): Form<SplitForm>,
+) -> WebResult<Redirect> {
+    let u = user(&a, &h).await?;
+    auth::csrf(&u, &f.csrf)?;
+    let new = crate::item_edits::split(
+        &a.db,
+        &u,
+        &id,
+        crate::item_edits::Split {
+            version: f.version,
+            title: &f.title,
+            description: &f.description,
+            remaining_title: &f.remaining_title,
+            remaining_description: &f.remaining_description,
+            message: &f.message,
+        },
+    )
+    .await?;
+    a.events.changed(&u.tenant);
+    Ok(Redirect::to(&format!("/items/{new}")))
 }
 #[derive(Deserialize)]
 struct UpdateForm {
@@ -505,6 +590,16 @@ async fn update(
     let u = user(&a, &h).await?;
     auth::csrf(&u, &f.csrf)?;
     let old = get_item(&a, &u, &id).await?;
+    let merged: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM item_links WHERE tenant=? AND source=? AND operation='merge')",
+    )
+    .bind(&u.tenant)
+    .bind(&id)
+    .fetch_one(&a.db)
+    .await?;
+    if merged {
+        return Err(WebError(StatusCode::CONFLICT));
+    }
     let status: crate::domain::Status =
         serde_json::from_value(serde_json::Value::String(f.status.clone()))
             .map_err(|_| WebError(StatusCode::BAD_REQUEST))?;
