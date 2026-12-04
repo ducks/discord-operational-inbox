@@ -105,6 +105,23 @@ pub struct Item {
     pub version: i64,
 }
 impl Item {
+    pub fn attention_reason(&self, now: i64) -> String {
+        if matches!(self.status.as_str(), "resolved" | "dismissed" | "snoozed") {
+            return String::new();
+        }
+        let mut reasons = Vec::new();
+        if self.due.is_some_and(|due| due < now) {
+            reasons.push("Deadline has passed");
+        }
+        if self.status == "blocked" {
+            reasons.push("Progress is blocked");
+        }
+        if self.status == "awaiting_response" {
+            reasons.push("Waiting for a response");
+        }
+        reasons.join(" · ")
+    }
+
     pub fn basis_label(&self, field: &str) -> String {
         if self.human_locked {
             return "Human correction protected".into();

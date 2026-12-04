@@ -175,3 +175,63 @@ async fn foreign_tenant_item_ids_return_not_found() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn attention_view_explains_only_outstanding_authorized_work() {
+    let (r, db, s) = setup().await;
+    sqlx::query("UPDATE items SET status='open',due=NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE items SET title='Urgent example',status='blocked',due=1 WHERE identity='brief-approval'").execute(&db).await.unwrap();
+    let res = r
+        .clone()
+        .oneshot(req("/inbox?view=attention", &s))
+        .await
+        .unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(body.contains("Urgent example"));
+    assert!(body.contains("Deadline has passed · Progress is blocked"));
+    assert!(!body.contains("Deliver the first rough cut"));
+    for status in ["resolved", "dismissed", "snoozed"] {
+        sqlx::query("UPDATE items SET status=? WHERE identity='brief-approval'")
+            .bind(status)
+            .execute(&db)
+            .await
+            .unwrap();
+        let res = r
+            .clone()
+            .oneshot(req("/inbox?view=attention", &s))
+            .await
+            .unwrap();
+        let body = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec())
+            .unwrap();
+        assert!(!body.contains("Urgent example"));
+    }
+    sqlx::query(
+        "UPDATE items SET status='awaiting_response',due=NULL WHERE identity='brief-approval'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let res = r
+        .clone()
+        .oneshot(req("/inbox?view=attention", &s))
+        .await
+        .unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(body.contains("Waiting for a response"));
+    let (_, token) = app::auth::create_user(&db, "demo", "No grants", false)
+        .await
+        .unwrap();
+    let session = app::auth::login(&db, &token).await.unwrap();
+    let res = r
+        .oneshot(req("/inbox?view=attention", &session))
+        .await
+        .unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(!body.contains("Urgent example"));
+}
