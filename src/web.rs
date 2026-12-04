@@ -240,6 +240,7 @@ struct InboxTemplate {
     total: i64,
     next: i64,
     previous: i64,
+    now: i64,
 }
 async fn index(State(a): State<Arc<App>>, h: HeaderMap) -> WebResult<Response> {
     let u = match user(&a, &h).await {
@@ -280,6 +281,7 @@ async fn inbox(
     let mut q = QueryBuilder::new("SELECT i.* FROM items i WHERE");
     scope(&mut q, &u);
     let heading = match f.view.as_str() {
+        "attention" => "Needs your attention",
         "followups" => "Outstanding follow-ups",
         "awaiting" => "Awaiting response",
         "deadlines" => "Upcoming deadlines",
@@ -290,6 +292,9 @@ async fn inbox(
         _ => "Operational inbox",
     };
     match f.view.as_str() {
+        "attention" => {
+            q.push(" AND i.status NOT IN ('resolved','dismissed','snoozed') AND (i.status IN ('blocked','awaiting_response') OR i.due<").push_bind(crate::now()).push(")");
+        }
         "awaiting" => {
             q.push(" AND i.status='awaiting_response'");
         }
@@ -368,6 +373,7 @@ async fn inbox(
             triage,
             next: if more { f.page + 1 } else { -1 },
             previous: f.page - 1,
+            now: crate::now(),
             items,
             f,
             channels,

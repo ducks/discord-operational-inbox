@@ -114,3 +114,7 @@ A tenant is the configured workspace. The schema and authorization support multi
 this initial service runs one configured tenant's bot/provider per process. Run separate
 instances/databases for independently managed customer deployments. Do not run concurrent
 processes against the same SQLite volume.
+
+The **Needs your attention** view flags overdue items, blockers, and unanswered requests,
+with a reason on every row. It respects channel grants and filters; it is not restricted
+to assignments matching your login name. Closed and snoozed work stays out of this view.
