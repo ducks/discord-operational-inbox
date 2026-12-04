@@ -136,3 +136,10 @@ Edited sources are marked, and deletion/retention removes stored evidence with t
 an item records a human review and protects its current values, including unknown fields.
 You can instead open the item and correct owner, deadline, or status. Source changes
 return protected items to review; resolved work appears only when explicitly flagged.
+
+**Processing health** refreshes every 30 seconds and shows only authorized channels:
+last successful REST sync check, last ingested message, incomplete backfill, queued
+revisions, active processing, retries, and failed channels. Model processing being disabled
+is shown explicitly. `sync_stale_seconds` controls stale-check warnings (default 300).
+A successful check does not assert that the gateway is connected or that all history was
+fetched in one bounded pass. Use workspace settings to retry failed analysis jobs.

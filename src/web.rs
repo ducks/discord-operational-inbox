@@ -73,6 +73,7 @@ pub fn router(app: App) -> Router {
         .route("/admin/retry", post(retry))
         .route("/admin/disconnect", post(disconnect))
         .route("/healthz", get(health))
+        .route("/processing", get(processing))
         .route(
             "/static/app.css",
             get(|| async {
@@ -789,6 +790,55 @@ async fn events(
 async fn health(State(a): State<Arc<App>>) -> WebResult<&'static str> {
     sqlx::query("SELECT 1").execute(&a.db).await?;
     Ok("ok")
+}
+#[derive(Template)]
+#[template(path = "processing.html")]
+struct ProcessingTemplate {
+    full: bool,
+    channels: Vec<crate::processing_health::ChannelHealth>,
+    now: i64,
+    stale_seconds: i64,
+    mode: String,
+    discord: bool,
+    pending: usize,
+    failed: usize,
+    revisions: i64,
+    last_sync: String,
+}
+async fn processing(State(a): State<Arc<App>>, h: HeaderMap) -> WebResult<Html<String>> {
+    let u = user(&a, &h).await?;
+    let channels = crate::processing_health::channels(&a.db, &u).await?;
+    let pending = channels
+        .iter()
+        .filter(|c| c.pending || c.revisions > 0)
+        .count();
+    let failed = channels.iter().filter(|c| c.failed).count();
+    let revisions = channels.iter().map(|c| c.revisions).sum();
+    let last_sync =
+        crate::processing_health::timestamp(channels.iter().filter_map(|c| c.last_success).max());
+    let mode = if a.cfg.demo {
+        "Synthetic demo · deterministic analysis"
+    } else if a.cfg.llm.enabled {
+        "Model analysis enabled"
+    } else {
+        "Model analysis disabled — queued work will wait"
+    }
+    .into();
+    Ok(Html(
+        ProcessingTemplate {
+            full: !h.contains_key("HX-Request"),
+            channels,
+            now: crate::now(),
+            stale_seconds: a.cfg.sync_stale_seconds,
+            mode,
+            discord: a.cfg.discord.enabled,
+            pending,
+            failed,
+            revisions,
+            last_sync,
+        }
+        .render()?,
+    ))
 }
 #[derive(sqlx::FromRow)]
 struct Job {
