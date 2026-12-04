@@ -64,6 +64,7 @@ pub fn router(app: App) -> Router {
         .route("/login", get(login_page).post(login))
         .route("/logout", post(logout))
         .route("/items/{id}", get(detail).post(update))
+        .route("/items/{id}/accept", post(accept_review))
         .route("/items/{id}/merge", post(merge_item))
         .route("/items/{id}/split", post(split_item))
         .route("/demo/followups", post(followups))
@@ -243,6 +244,8 @@ struct InboxTemplate {
     next: i64,
     previous: i64,
     now: i64,
+    csrf: String,
+    review_confidence: f64,
 }
 async fn index(State(a): State<Arc<App>>, h: HeaderMap) -> WebResult<Response> {
     let u = match user(&a, &h).await {
@@ -283,6 +286,7 @@ async fn inbox(
     let mut q = QueryBuilder::new("SELECT i.* FROM items i WHERE");
     scope(&mut q, &u);
     let heading = match f.view.as_str() {
+        "review" => "Review uncertain items",
         "attention" => "Needs your attention",
         "followups" => "Outstanding follow-ups",
         "awaiting" => "Awaiting response",
@@ -294,6 +298,9 @@ async fn inbox(
         _ => "Operational inbox",
     };
     match f.view.as_str() {
+        "review" => {
+            q.push(" AND i.status NOT IN ('dismissed','snoozed') AND (i.review=1 OR (i.status<>'resolved' AND i.human_locked=0 AND (i.owner IS NULL OR i.confidence<").push_bind(a.cfg.review_confidence).push(" OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(i.basis) THEN i.basis ELSE '{}' END) WHERE key IN ('classification','owner','requester','due') AND value='inferred'))))");
+        }
         "attention" => {
             q.push(" AND i.status NOT IN ('resolved','dismissed','snoozed') AND (i.status IN ('blocked','awaiting_response') OR i.due<").push_bind(crate::now()).push(")");
         }
@@ -376,6 +383,8 @@ async fn inbox(
             next: if more { f.page + 1 } else { -1 },
             previous: f.page - 1,
             now: crate::now(),
+            csrf: u.csrf,
+            review_confidence: a.cfg.review_confidence,
             items,
             f,
             channels,
@@ -570,6 +579,38 @@ impl From<crate::item_edits::EditError> for WebError {
             Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
         })
     }
+}
+#[derive(Deserialize)]
+struct AcceptForm {
+    csrf: String,
+    version: i64,
+}
+async fn accept_review(
+    State(a): State<Arc<App>>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Form(f): Form<AcceptForm>,
+) -> WebResult<Redirect> {
+    let u = user(&a, &h).await?;
+    auth::csrf(&u, &f.csrf)?;
+    let old = get_item(&a, &u, &id).await?;
+    if old.status == "dismissed" {
+        return Err(WebError(StatusCode::CONFLICT));
+    }
+    let mut tx = a.db.begin().await?;
+    let result=sqlx::query("UPDATE items SET human_locked=1,review=0,version=version+1 WHERE tenant=? AND id=? AND version=?").bind(&u.tenant).bind(&id).bind(f.version).execute(&mut *tx).await?;
+    if result.rows_affected() != 1 {
+        return Err(WebError(StatusCode::CONFLICT));
+    }
+    let after: Item = sqlx::query_as("SELECT * FROM items WHERE tenant=? AND id=?")
+        .bind(&u.tenant)
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO audit(tenant,item,actor,at,before_json,after_json,reason,prompt_version) VALUES(?,?,?,?,?,?,'Human review accepted as recorded; unknown fields remain unknown','none')").bind(&u.tenant).bind(&id).bind(&u.name).bind(crate::now()).bind(serde_json::to_string(&old).unwrap()).bind(serde_json::to_string(&after).unwrap()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    a.events.changed(&u.tenant);
+    Ok(Redirect::to("/inbox?view=review"))
 }
 #[derive(Deserialize)]
 struct MergeForm {

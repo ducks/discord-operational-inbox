@@ -130,3 +130,9 @@ Expand an audit entry in item details to see **why it changed**: field changes, 
 quotes, and links to the messages used for that specific extraction. Evidence is recorded
 for new transitions; older history is explicitly labeled when links were not recorded.
 Edited sources are marked, and deletion/retention removes stored evidence with the source.
+
+**Review uncertain items** collects unknown ownership, inferred fields, low confidence
+(configurable `review_confidence`, default 0.8), and changed/deleted evidence. Accepting
+an item records a human review and protects its current values, including unknown fields.
+You can instead open the item and correct owner, deadline, or status. Source changes
+return protected items to review; resolved work appears only when explicitly flagged.

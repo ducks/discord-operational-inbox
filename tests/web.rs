@@ -298,3 +298,114 @@ async fn detail_explains_changes_with_direct_evidence_links() {
     assert!(body.contains("Status: Not set → awaiting response"));
     assert!(body.contains("https://discord.com/channels/"));
 }
+
+#[tokio::test]
+async fn review_acceptance_is_audited_protected_and_versioned() {
+    let (r, db, s) = setup().await;
+    sqlx::query("UPDATE items SET owner=NULL WHERE identity='brief-approval'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (id, version): (String, i64) =
+        sqlx::query_as("SELECT id,version FROM items WHERE identity='brief-approval'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let csrf: String = sqlx::query_scalar("SELECT csrf FROM sessions WHERE hash=?")
+        .bind(app::auth::hash(&s))
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let res = r
+        .clone()
+        .oneshot(req("/inbox?view=review", &s))
+        .await
+        .unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(body.contains("Responsible party is unknown"));
+    assert!(body.contains(&format!("/items/{id}/accept")));
+    for expected in [StatusCode::SEE_OTHER, StatusCode::CONFLICT] {
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/items/{id}/accept"))
+            .header("cookie", format!("inbox_session={s}"))
+            .header("origin", "http://127.0.0.1:3000")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from(format!("csrf={csrf}&version={version}")))
+            .unwrap();
+        assert_eq!(r.clone().oneshot(request).await.unwrap().status(), expected);
+    }
+    let item: app::domain::Item = sqlx::query_as("SELECT * FROM items WHERE id=?")
+        .bind(&id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!(item.human_locked && !item.review);
+    assert!(item.owner.is_none());
+    let res = r
+        .clone()
+        .oneshot(req("/inbox?view=review", &s))
+        .await
+        .unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(!body.contains(&format!("/items/{id}/accept")));
+    // Source changes force another review even after human acceptance.
+    sqlx::query("UPDATE items SET review=1 WHERE id=?")
+        .bind(&id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let res = r.oneshot(req("/inbox?view=review", &s)).await.unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(body.contains(&format!("/items/{id}/accept")));
+    assert!(body.contains("Source changed or was deleted"));
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit WHERE item=? AND reason LIKE 'Human review accepted%'",
+    )
+    .bind(&id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[tokio::test]
+async fn review_queue_flags_inference_and_confidence_without_scope_leaks() {
+    let (r, db, s) = setup().await;
+    sqlx::query("UPDATE items SET owner='Known',confidence=1,basis='{}',review=0,human_locked=0,status='open'").execute(&db).await.unwrap();
+    let id: String = sqlx::query_scalar("SELECT id FROM items WHERE identity='brief-approval'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    for (basis, confidence, expected) in [
+        (r#"{"due":"inferred"}"#, 1.0, "Contains model inference"),
+        ("{}", 0.5, "Low model confidence"),
+    ] {
+        sqlx::query("UPDATE items SET basis=?,confidence=? WHERE id=?")
+            .bind(basis)
+            .bind(confidence)
+            .bind(&id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let res = r
+            .clone()
+            .oneshot(req("/inbox?view=review", &s))
+            .await
+            .unwrap();
+        let body = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec())
+            .unwrap();
+        assert!(body.contains(expected));
+    }
+    let (_, token) = app::auth::create_user(&db, "demo", "No access", false)
+        .await
+        .unwrap();
+    let other = app::auth::login(&db, &token).await.unwrap();
+    let res = r.oneshot(req("/inbox?view=review", &other)).await.unwrap();
+    let body =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(!body.contains(&format!("/items/{id}/accept")));
+}
