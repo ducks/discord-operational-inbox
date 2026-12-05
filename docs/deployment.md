@@ -92,3 +92,22 @@ making model calls. Start the service with `make run` when ready; enabling both 
 in the config means startup will ingest the selected channels and submit queued context
 to the configured model. Model prices in configuration are estimates and should be refreshed
 when switching models. A catalogue capability check does not replace a live extraction test.
+
+## Pond synthetic demonstration
+
+The Pond deployment is declared in `ducks/pond-nix` as `services/doi.nix`, with HTTPS
+at `doi.gnarlyvoid.com` and a loopback origin. Its pinned Docker archive is built by
+`.github/workflows/release-image.yml` from a specific Git revision, then published as
+a versioned GitHub release with `IMAGE_ID` and `SHA256SUMS`. No configuration, credentials,
+or SQLite state may be included in that public archive.
+
+Pond stores state under `/var/lib/doi`, private configuration and provider token files
+under `/var/lib/doi-secrets`, and consistent SQLite snapshots under `/var/backup/doi`.
+The initial database is imported once using SQLite's backup API; upgrades must never
+repeat that import. Sessions are cleared during the initial transfer; existing user
+access tokens remain valid. The test Discord channel allowlist is preserved explicitly.
+Only one installation should operate this bot and workspace during the hosted pilot.
+
+Before upgrades, run `doi-backup.service`. Restore checks must use a separate database
+with ingestion and model processing disabled. Nightly local snapshots are not a substitute
+for functioning offsite backups; check Pond's restic credentials and a successful restore.
