@@ -1,0 +1,32 @@
+name: Release image
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Image version (major.minor.patch)
+        required: true
+        default: '0.1.0'
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and package pinned image
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          docker build -t "discord-operational-inbox:$VERSION" .
+          mkdir release
+          docker image inspect "discord-operational-inbox:$VERSION" --format '{{.Id}}' > release/IMAGE_ID
+          docker save "discord-operational-inbox:$VERSION" | gzip -n > "release/discord-operational-inbox-$VERSION.tar.gz"
+          cd release
+          sha256sum *.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doi-image
+          path: release/
+          retention-days: 7
