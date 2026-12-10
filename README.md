@@ -143,3 +143,12 @@ revisions, active processing, retries, and failed channels. Model processing bei
 is shown explicitly. `sync_stale_seconds` controls stale-check warnings (default 300).
 A successful check does not assert that the gateway is connected or that all history was
 fetched in one bounded pass. Use workspace settings to retry failed analysis jobs.
+
+## Daily email digest
+
+Staff can opt in to a daily email of awaiting responses, deadlines and stale work,
+with their own local time and timezone. It respects existing channel permissions,
+skips empty emails and needs no additional AI processing. Operators configure
+approved recipients and a TLS SMTP relay; delivery defaults off.
+
+See [configuration, preview and delivery behavior](docs/daily-digest.md).

@@ -44,3 +44,27 @@ allow_local_http = false
 input_per_million = 0.0 # Set actual provider prices; zero means unpriced.
 output_per_million = 0.0
 output_tokens = 4096
+
+# Opt-in daily email. Restart after changing operator configuration.
+[digest]
+enabled = false
+smtp_host = ""
+smtp_port = 465
+starttls = false # true for required STARTTLS, usually port 587
+smtp_username = ""
+# Absolute owner-readable file containing an SMTP token (chmod 600, no spaces).
+# Omit to use encrypted smtp_password via set-secret and INBOX_MASTER_KEY.
+# password_file = "/run/secrets/doi-smtp-password"
+from = "" # e.g. "Operational Inbox <inbox@example.com>"
+delivery_window_minutes = 180
+upcoming_days = 7
+stale_repeat_days = 7
+max_items = 50
+
+# Operator-approved destinations, matched to existing users, not Discord authors.
+# Users must separately opt in at /digest. Changing email requires renewed opt-in.
+# [[digest.recipients]]
+# user_id = "ID returned by create-user"
+# email = "staff@example.com"
+# local_time = "08:00"
+# timezone = "America/Los_Angeles"

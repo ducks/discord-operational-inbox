@@ -79,8 +79,8 @@ async fn main() -> Result<()> {
         }
         Command::SetSecret { name } => {
             ensure!(
-                matches!(name.as_str(), "discord_token" | "llm_key"),
-                "supported secret names: discord_token, llm_key"
+                matches!(name.as_str(), "discord_token" | "llm_key" | "smtp_password"),
+                "supported secret names: discord_token, llm_key, smtp_password"
             );
             use std::io::Read;
             let mut value = String::new();
@@ -173,6 +173,16 @@ async fn main() -> Result<()> {
     } else {
         None
     };
+    let digest_worker = if cfg.digest.enabled {
+        let mailer = inbox::digest::SmtpMailer::new(&db, &cfg).await?;
+        Some(tokio::spawn(inbox::digest::run(
+            db.clone(),
+            cfg.clone(),
+            mailer,
+        )))
+    } else {
+        None
+    };
     let worker = tokio::spawn(inbox::scheduler::run(
         db.clone(),
         cfg.clone(),
@@ -204,6 +214,9 @@ async fn main() -> Result<()> {
     })
     .await?;
     worker.abort();
+    if let Some(worker) = digest_worker {
+        worker.abort();
+    }
     if let Some(d) = discord {
         d.abort();
     }

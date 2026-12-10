@@ -38,7 +38,8 @@ credential authentication.
 - The bounded current-item context is capped at 100 items per channel. Large-volume semantic
   retrieval and splitting large active-item sets are future scalability work.
 - One configured workspace/bot/provider and one process per deployment. No onboarding UI,
-  OAuth/SSO, billing, multi-process workers, or automated outbound notifications.
+  OAuth/SSO, billing, or multi-process workers. Opt-in SMTP digests use mocked
+  delivery tests; production relay acceptance and mailbox delivery require operator verification.
 - Prompt-injection defenses restrict capabilities and validate evidence. They cannot guarantee
   a model never misclassifies text. Model outputs cannot invoke APIs, send messages, or run code.
 - Daily/weekly summaries are deterministic audit-based item lists, not narrative model reports.

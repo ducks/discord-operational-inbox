@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Daily digest</title><link rel="stylesheet" href="/static/app.css"></head><body><main class="settings">
+<a href="/">Back to inbox</a><h1>Daily email digest</h1>
+<p>Awaiting responses, upcoming and overdue deadlines, and stale work across your authorized channels. Empty digests are skipped.</p>
+{% if !active %}<p class="review">Email delivery is disabled by the operator. Preview and preferences are still available.</p>{% endif %}
+{% if configured %}
+<form method="post" action="/digest">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p>Approved destination: <strong>{{ subscription.destination }}</strong></p>
+<label class="checkbox"><input type="checkbox" name="enabled" {% if subscription.enabled %}checked{% endif %}> Send me a daily digest</label>
+<label>Local delivery time<input type="time" name="local_time" required value="{{ subscription.local_time }}"></label>
+<label>Timezone<input name="timezone" required value="{{ subscription.timezone }}" placeholder="America/Los_Angeles"></label>
+<p class="muted">Use an IANA timezone such as America/Los_Angeles. Delivery follows daylight saving time.</p>
+<p>Email copies leave this application and cannot be recalled. Only enable delivery to a mailbox approved for this workspace.</p>
+<button class="primary">Save preferences</button>
+</form>
+{% else %}<p>Ask your operator to configure your approved email destination before opting in.</p>{% endif %}
+<h2>Preview</h2><p class="muted">Current eligible work. This preview does not send email; the scheduled digest checks your permissions again.</p>
+{% for item in digest.items %}<article class="settings-card"><p class="badge">{{ item.reason }}</p><h3><a href="/items/{{ item.id }}">{{ item.title }}</a></h3><p># {{ item.channel }} · {{ item.status.replace("_", " ") }}</p><p>Owner: {{ item.owner_label() }} · Due: {{ item.due_label() }}</p></article>{% else %}<p>No work needs a digest today.</p>{% endfor %}
+{% if digest.truncated %}<p>More work is available in your inbox.</p>{% endif %}
+<h2>Delivery history</h2>
+<p class="muted">Sent means accepted by the mail server. Uncertain attempts are not automatically retried to avoid duplicate email.</p>
+<ul>{% for row in history %}<li>{{ row.local_date }} · {{ row.state }} · {{ row.item_count }} items</li>{% else %}<li>No delivery attempts yet.</li>{% endfor %}</ul>
+</main></body></html>

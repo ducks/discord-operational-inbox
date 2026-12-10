@@ -111,3 +111,18 @@ Only one installation should operate this bot and workspace during the hosted pi
 Before upgrades, run `doi-backup.service`. Restore checks must use a separate database
 with ingestion and model processing disabled. Nightly local snapshots are not a substitute
 for functioning offsite backups; check Pond's restic credentials and a successful restore.
+
+### Daily digest preview rollout (0.1.1)
+
+Migration 0005 adds digest preferences, attempt history and stale reminders.
+Back up before activation. Existing configurations omit the new digest section
+and therefore keep delivery disabled, with no SMTP worker or recipients.
+Authenticated staff can review current eligible work at `/digest` without any
+email configuration. Do not enable delivery as part of a preview-only rollout.
+See [daily digest](daily-digest.md) for later SMTP setup and explicit user opt-in.
+
+Use the Release image workflow on the merged main commit with version `0.1.1`,
+verify its source SHA, download its `doi-image` artifact and publish the archive,
+`IMAGE_ID` and `SHA256SUMS` on the matching GitHub release. Pin all three
+identifiers (version, archive hash, image config digest) in Pond's DOI module.
+The local `make release` binary archive is not Pond's Docker deployment artifact.
