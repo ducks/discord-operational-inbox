@@ -13,7 +13,9 @@ The product is an operational inbox, not a chat agent. No component sends Discor
 - `reconciliation`: evidence validation, stable identity, conservative transitions and human locks.
 - `storage`: transactions, migrations, durable jobs/checkpoints, retention and deletion.
 - `scheduler`: durable retry queue, processing intervals, snooze wakeups, retention.
-- `notifications`: in-app invalidation only, with authenticated SSE. No outbound notifications.
+- `notifications`: in-app invalidation with authenticated SSE.
+- `digest`: opt-in, permission-scoped daily email with durable daily reservations,
+  timezone scheduling, SMTP transport and no model calls. See [daily digest](daily-digest.md).
 - `web`: scoped queries, inbox views, source context and manual corrections.
 - `auth`: hashed login tokens, expiring sessions, CSRF and channel grants. No trusting client tenant IDs.
 - `secrets`: authenticated encryption for credentials, key kept outside SQLite.

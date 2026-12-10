@@ -74,6 +74,7 @@ pub fn router(app: App) -> Router {
         .route("/admin/disconnect", post(disconnect))
         .route("/healthz", get(health))
         .route("/processing", get(processing))
+        .route("/digest", get(digest_page).post(digest_save))
         .route(
             "/static/app.css",
             get(|| async {
@@ -919,4 +920,72 @@ async fn disconnect(
     crate::storage::disconnect(&a.db, &u.tenant, &f.server).await?;
     a.events.changed(&u.tenant);
     Ok(Redirect::to("/admin"))
+}
+
+#[derive(Template)]
+#[template(path = "digest.html")]
+struct DigestPage {
+    csrf: String,
+    configured: bool,
+    active: bool,
+    subscription: crate::digest::Subscription,
+    digest: crate::digest::Digest,
+    history: Vec<crate::digest::DeliveryRecord>,
+}
+async fn digest_page(State(a): State<Arc<App>>, h: HeaderMap) -> WebResult<Html<String>> {
+    let u = user(&a, &h).await?;
+    let recipient = a.cfg.digest.recipient(&u.id);
+    let subscription = if let Some(r) = recipient {
+        crate::digest::subscription(&a.db, &u.tenant, r).await?
+    } else {
+        crate::digest::Subscription {
+            destination: String::new(),
+            enabled: false,
+            local_time: "08:00".into(),
+            timezone: "UTC".into(),
+        }
+    };
+    Ok(Html(
+        DigestPage {
+            csrf: u.csrf,
+            configured: recipient.is_some(),
+            active: a.cfg.digest.enabled,
+            subscription,
+            digest: crate::digest::build(&a.db, &a.cfg, &u.id, chrono::Utc::now().timestamp())
+                .await?,
+            history: crate::digest::history(&a.db, &u.tenant, &u.id).await?,
+        }
+        .render()?,
+    ))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DigestForm {
+    csrf: String,
+    enabled: Option<String>,
+    local_time: String,
+    timezone: String,
+}
+async fn digest_save(
+    State(a): State<Arc<App>>,
+    h: HeaderMap,
+    Form(f): Form<DigestForm>,
+) -> WebResult<Redirect> {
+    let u = user(&a, &h).await?;
+    auth::csrf(&u, &f.csrf)?;
+    let r = a
+        .cfg
+        .digest
+        .recipient(&u.id)
+        .ok_or(WebError(StatusCode::FORBIDDEN))?;
+    crate::digest::save_subscription(
+        &a.db,
+        &u.tenant,
+        r,
+        f.enabled.as_deref() == Some("on"),
+        &f.local_time,
+        &f.timezone,
+    )
+    .await?;
+    Ok(Redirect::to("/digest"))
 }

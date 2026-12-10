@@ -36,3 +36,11 @@ Tokens, prompts and message content must not appear in logs. Backup deletion mus
 of an operator's retention policy. Server disconnection deletes local data; revoke the bot
 installation separately. Live policy compliance and production verification remain operator
 responsibilities; the acknowledgment is not a certification.
+
+Opt-in daily digests disclose recorded work titles, channel names, owners and
+deadlines to operator-approved staff mailboxes through a configured SMTP relay.
+Delivery defaults off and users opt in separately. Current grants constrain
+content, but email copies cannot be recalled after permission changes or deletion.
+Include the relay and mailbox retention in the processor/disclosure policy.
+SMTP credentials use the same encrypted database or owner-readable file choices.
+See [daily digest](daily-digest.md) for timing and at-most-one-attempt semantics.

@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Your daily operational inbox</title></head><body>
+<h1>Your daily operational inbox</h1>
+{% for item in digest.items %}<article><h2>{{ item.reason }}</h2><p><a href="{{ origin }}/items/{{ item.id }}">{{ item.title }}</a></p><p># {{ item.channel }} · {{ item.status.replace("_", " ") }}</p><p>Owner: {{ item.owner_label() }} · Due: {{ item.due_label() }}</p></article>{% else %}<p>No work needs a digest today.</p>{% endfor %}
+{% if digest.truncated %}<p>More work is available in your inbox.</p>{% endif %}
+<p><a href="{{ origin }}/">Open inbox</a> · <a href="{{ origin }}/digest">Email preferences</a></p>
+<p>This reflects recorded work. Open each item to check deadlines, attribution and source evidence.</p>
+</body></html>

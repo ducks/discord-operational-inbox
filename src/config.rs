@@ -21,6 +21,7 @@ pub struct Config {
     pub context_bytes: usize,
     pub discord: Discord,
     pub llm: Llm,
+    pub digest: crate::digest::DigestConfig,
 }
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -85,6 +86,7 @@ impl Default for Config {
             context_bytes: 48000,
             discord: Discord::default(),
             llm: Llm::default(),
+            digest: Default::default(),
         }
     }
 }
@@ -95,6 +97,7 @@ impl Config {
         Ok(c)
     }
     pub fn validate(&self) -> Result<()> {
+        self.digest.validate(self)?;
         ensure!(
             self.interval_seconds > 0
                 && self.retention_days > 0
