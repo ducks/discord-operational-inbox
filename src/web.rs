@@ -55,7 +55,13 @@ impl IntoResponse for WebError {
 async fn user(app: &App, h: &HeaderMap) -> WebResult<User> {
     auth::current(&app.db, h)
         .await
-        .map_err(|_| WebError(StatusCode::UNAUTHORIZED))
+        .map_err(|error| match error {
+            sqlx::Error::RowNotFound => WebError(StatusCode::UNAUTHORIZED),
+            other => {
+                log_auth_failure(&other);
+                WebError(StatusCode::SERVICE_UNAVAILABLE)
+            }
+        })
 }
 pub fn router(app: App) -> Router {
     Router::new()
@@ -117,7 +123,41 @@ async fn security(State(a): State<Arc<App>>, req: Request, next: Next) -> Respon
     {
         return (StatusCode::FORBIDDEN, "Invalid request origin").into_response();
     }
+    let is_get = req.method() == axum::http::Method::GET;
+    let path = req.uri().path().to_owned();
+    let destination = safe_return_to(
+        req.uri()
+            .path_and_query()
+            .map(|v| v.as_str())
+            .unwrap_or("/"),
+    );
+    let htmx = req.headers().get("hx-request").is_some_and(|v| v == "true");
+    let html = req
+        .headers()
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|part| part.trim().starts_with("text/html"))
+        });
     let mut r = next.run(req).await;
+    if r.status() == StatusCode::UNAUTHORIZED && path != "/login" && path != "/events" {
+        let query = reqwest::Url::parse_with_params(
+            "https://local.invalid/login",
+            &[("next", destination.as_str())],
+        )
+        .expect("fixed login URL");
+        let location = format!("/login?{}", query.query().unwrap_or(""));
+        if is_get && htmx {
+            r = (
+                [(header::HeaderName::from_static("hx-redirect"), location)],
+                "",
+            )
+                .into_response();
+        } else if is_get && html {
+            r = Redirect::to(&location).into_response();
+        }
+    }
     let h = r.headers_mut();
     h.insert("content-security-policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'".parse().unwrap());
     h.insert("x-content-type-options", "nosniff".parse().unwrap());
@@ -130,12 +170,52 @@ async fn security(State(a): State<Arc<App>>, req: Request, next: Next) -> Respon
 struct LoginTemplate {
     title: String,
     demo: bool,
+    next: String,
+    error: &'static str,
 }
-async fn login_page(State(a): State<Arc<App>>) -> WebResult<Html<String>> {
+/// Allow only canonical application page paths; never redirect to external origins.
+fn safe_return_to(value: &str) -> String {
+    let path = value.split('?').next().unwrap_or("/");
+    let allowed = matches!(path, "/" | "/inbox" | "/digest" | "/admin" | "/processing")
+        || path
+            .strip_prefix("/items/")
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
+    if allowed
+        && value.len() <= 2048
+        && !value.contains(['\\', '#'])
+        && !value.chars().any(char::is_control)
+    {
+        value.to_owned()
+    } else {
+        "/".into()
+    }
+}
+fn log_auth_failure(error: &sqlx::Error) {
+    // Log classification/code only: database messages can contain data or SQL.
+    let (kind, code) = match error {
+        sqlx::Error::Database(e) => ("database", e.code().map(|v| v.into_owned())),
+        sqlx::Error::PoolClosed => ("pool_closed", None),
+        sqlx::Error::PoolTimedOut => ("pool_timeout", None),
+        sqlx::Error::Io(_) => ("io", None),
+        _ => ("other", None),
+    };
+    tracing::error!(kind, code, "Authentication storage unavailable");
+}
+#[derive(Deserialize, Default)]
+struct LoginQuery {
+    #[serde(default)]
+    next: String,
+}
+async fn login_page(
+    State(a): State<Arc<App>>,
+    Query(q): Query<LoginQuery>,
+) -> WebResult<Html<String>> {
     Ok(Html(
         LoginTemplate {
             title: a.cfg.title.clone(),
             demo: a.cfg.demo,
+            next: safe_return_to(&q.next),
+            error: "",
         }
         .render()?,
     ))
@@ -143,6 +223,8 @@ async fn login_page(State(a): State<Arc<App>>) -> WebResult<Html<String>> {
 #[derive(Deserialize)]
 struct LoginForm {
     token: String,
+    #[serde(default)]
+    next: String,
 }
 fn session_cookie(a: &App, token: &str) -> String {
     format!(
@@ -153,12 +235,41 @@ fn session_cookie(a: &App, token: &str) -> String {
 async fn login(State(a): State<Arc<App>>, Form(f): Form<LoginForm>) -> WebResult<Response> {
     // Random high-entropy tokens avoid password guessing; constant time delay bounds brute force.
     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    let session = auth::login(&a.db, &f.token)
-        .await
-        .map_err(|_| WebError(StatusCode::UNAUTHORIZED))?;
+    let destination = safe_return_to(&f.next);
+    let session = match auth::login(&a.db, &f.token).await {
+        Ok(session) => session,
+        Err(error) => {
+            let (status, message) = match error {
+                sqlx::Error::RowNotFound => (
+                    StatusCode::UNAUTHORIZED,
+                    "Access token not recognized. Check it and try again.",
+                ),
+                other => {
+                    log_auth_failure(&other);
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Sign-in is temporarily unavailable. Please try again shortly.",
+                    )
+                }
+            };
+            return Ok((
+                status,
+                Html(
+                    LoginTemplate {
+                        title: a.cfg.title.clone(),
+                        demo: a.cfg.demo,
+                        next: destination,
+                        error: message,
+                    }
+                    .render()?,
+                ),
+            )
+                .into_response());
+        }
+    };
     Ok((
         [(header::SET_COOKIE, session_cookie(&a, &session))],
-        Redirect::to("/"),
+        Redirect::to(&destination),
     )
         .into_response())
 }
@@ -252,7 +363,10 @@ struct InboxTemplate {
 async fn index(State(a): State<Arc<App>>, h: HeaderMap) -> WebResult<Response> {
     let u = match user(&a, &h).await {
         Ok(u) => u,
-        Err(_) => return Ok(Redirect::to("/login").into_response()),
+        Err(WebError(StatusCode::UNAUTHORIZED)) => {
+            return Ok(Redirect::to("/login").into_response());
+        }
+        Err(error) => return Err(error),
     };
     Ok(Html(
         IndexTemplate {

@@ -21,6 +21,14 @@ one working directory and use a supervised service. SIGINT/SIGTERM drain HTTP be
 
 ## Access control
 
+Sign-in trims surrounding whitespace from pasted access tokens. Invalid credentials
+return the sign-in form with a clear error (HTTP 401); authentication storage failures
+return a temporary-unavailability message (HTTP 503). Logs record only the error
+classification/database code, never submitted tokens or database error text.
+Signed-out HTML page requests redirect through login with a validated local return
+path. Expired HTMX GET requests use a full-page redirect; API and mutation requests
+retain their unauthorized response and are never automatically replayed.
+
 Use a distinct user token per person. The token is an unguessable 256-bit secret; only its
 SHA-256 hash is stored. Browser sessions expire after 12 hours and are HttpOnly/SameSite.
 Channel grants are local administrator-managed authorization, not automatic Discord role

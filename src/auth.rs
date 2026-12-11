@@ -33,9 +33,12 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
                 .map(|(_, v)| v.to_owned())
         })
 }
-pub async fn current(db: &SqlitePool, headers: &HeaderMap) -> Result<User> {
+pub async fn current(
+    db: &SqlitePool,
+    headers: &HeaderMap,
+) -> std::result::Result<User, sqlx::Error> {
     let token = cookie(headers, "inbox_session").unwrap_or_default();
-    Ok(sqlx::query_as("SELECT u.id,u.tenant,u.name,u.admin,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?").bind(hash(&token)).bind(crate::now()).fetch_one(db).await?)
+    sqlx::query_as("SELECT u.id,u.tenant,u.name,u.admin,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?").bind(hash(&token)).bind(crate::now()).fetch_one(db).await
 }
 pub async fn create_user(
     db: &SqlitePool,
@@ -55,9 +58,9 @@ pub async fn create_user(
         .await?;
     Ok((id, token))
 }
-pub async fn login(db: &SqlitePool, token: &str) -> Result<String> {
+pub async fn login(db: &SqlitePool, token: &str) -> std::result::Result<String, sqlx::Error> {
     let id: String = sqlx::query_scalar("SELECT id FROM users WHERE token_hash=?")
-        .bind(hash(token))
+        .bind(hash(token.trim()))
         .fetch_one(db)
         .await?;
     let session = random();
